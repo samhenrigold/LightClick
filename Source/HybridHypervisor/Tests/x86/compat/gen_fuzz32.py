@@ -138,15 +138,24 @@ form("bt 16 index m", ["movw $-5,%cx", "btw %cx,16(%ebp)"], F_C)
 head = [".text", ".p2align 4"]
 
 
+# x87 arithmetic in 32-bit code: register and m32/m64 forms of add, mul, sub and subr, at the driver's random control words and stacks.
+for esc in (0xD8, 0xDC, 0xDE):
+    for m in list(range(0xC0, 0xD0)) + list(range(0xE0, 0xF0)):
+        form(f"x87 {esc:02x} {m:02x}", [f".byte {esc}, {m}"], ALL, "x87")
+for esc in (0xD8, 0xDC):
+    for reg in (0, 1, 4, 5):
+        form(f"x87 {esc:02x} /{reg} m", [f".byte {esc}, {0x45 | reg << 3}, 32"], ALL, "x87")
+
+
 def emit(forms):
     out = list(head)
     lines = []  # line number to form index
     for i, (name, body, mask, kind) in enumerate(forms):
         out.append(f"Lf{i}:")
         lines.extend([None] * (len(out) - len(lines)))
-        out.append("  call fuzz_load" if kind == "int" else "  call fuzz_load_fp")
+        out.append("  call fuzz_load" if kind == "int" else "  call fuzz_load_x87" if kind == "x87" else "  call fuzz_load_fp")
         out.extend("  " + b for b in body)
-        out.append("  jmp fuzz_save")
+        out.append("  jmp fuzz_save_x87" if kind == "x87" else "  jmp fuzz_save")
         out.append(".p2align 2")
         lines.extend([i] * (len(out) - len(lines)))
     return out, lines
@@ -179,7 +188,7 @@ out.append(".globl fuzz_table")
 out.append(".p2align 2")
 out.append("fuzz_table:")
 for i, (name, body, mask, kind) in enumerate(forms):
-    out.append(f"  .long Lf{i}, Ln{i}, {mask}, {1 if kind == 'fp' else 0}")
+    out.append(f"  .long Lf{i}, Ln{i}, {mask}, {2 if kind == 'x87' else 1 if kind == 'fp' else 0}")
 out.append("  .long 0, 0, 0, 0")
 for i, (name, body, mask, kind) in enumerate(forms):
     esc = name.replace("\\", "\\\\").replace('"', '\\"')

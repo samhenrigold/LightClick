@@ -6,7 +6,7 @@
 .set ST_RSP, 400
 
 .text
-.globl fuzz_load, fuzz_load_fp, fuzz_save, fuzz_call, fuzz_st
+.globl fuzz_load, fuzz_load_fp, fuzz_load_x87, fuzz_save, fuzz_save_x87, fuzz_call, fuzz_st
 
 fuzz_call: // 4(%esp): form entry
     movl 4(%esp), %eax
@@ -19,6 +19,21 @@ fuzz_call: // 4(%esp): form entry
     subl $64, %esp
     jmp *form_entry
 
+// A control word and `depth` registers, the last one loaded ST0, as the 64-bit fuzz has them.
+fuzz_load_x87:
+    movl $fuzz_x87_in, %eax
+    fninit
+    fldcw (%eax)
+    movzbl 2(%eax), %ecx
+    addl $16, %eax
+1:
+    testl %ecx, %ecx
+    jz 2f
+    fldt (%eax)
+    addl $16, %eax
+    decl %ecx
+    jmp 1b
+2:
 fuzz_load_fp:
     movaps fuzz_st+ST_X+0, %xmm0
     movaps fuzz_st+ST_X+16, %xmm1
@@ -38,6 +53,9 @@ fuzz_load:
     movl fuzz_st+0, %eax
     ret
 
+fuzz_save_x87:
+    fxsave fuzz_x87_out
+    fninit
 fuzz_save:
     pushfl
     movl %eax, fuzz_st+0
@@ -81,6 +99,8 @@ saved_esp: .long 0
 form_entry: .long 0
 .p2align 6
 fuzz_st: .space 512
-.globl fuzz_x87_in, fuzz_x87_out // fuzz_driver.c names them; no form here uses them
+.globl fuzz_x87_in, fuzz_x87_out
+.p2align 4
 fuzz_x87_in: .space 1024
+.p2align 4
 fuzz_x87_out: .space 512
